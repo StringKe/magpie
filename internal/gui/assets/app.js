@@ -12597,8 +12597,9 @@ function importSay(agent) {
   };
 }
 let signing = null; // the sign-in under way: { id, agent, url, state, installing, error }
-// stopSignIn tells the server the sign-in under way is given up
-const stopSignIn = () => { if (signing?.id) api("signin/" + signing.id + "/cancel", {}).catch(() => {}); };
+// endSignIn tells the server a sign-in is given up; stopSignIn, the one under way
+const endSignIn = (id) => api("signin/" + id + "/cancel", {}).catch(() => {});
+const stopSignIn = () => signing?.id && endSignIn(signing.id);
 const signingOpen = () => signing?.state === "waiting" || signing?.state === "installing";
 let justAdded = ""; // the account that just came in, to greet it
 const accountToolsOpen = new Set(); // rows whose ⋯ is open
@@ -12607,8 +12608,8 @@ const accountToolsOpen = new Set(); // rows whose ⋯ is open
 const hasLogins = (agent) => (providers?.providers || []).some((p) => p.account?.agent === agent && p.account.logins?.length);
 
 async function startSignIn(agent, risky, site, o = {}) {
-  if (signingOpen()) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
-  if (signing?.behind) api("signin/" + signing.behind + "/cancel", {}).catch(() => {});
+  if (signingOpen()) endSignIn(signing.id);
+  if (signing?.behind) endSignIn(signing.behind);
   if (subOf(agent)?.risk && !risky && !o.user && !hasLogins(agent)) {
     signing = { agent, state: "risk", forUser: o.user, picked: o.proxy };
     renderProviders();
@@ -12733,7 +12734,7 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
   }
   const keep = { method, inputs, forUser: o.user, picked: o.proxy };
   // started: an import or another way chosen meanwhile is the same agent's, so the flow itself is compared
-  const started = (signing = { agent: sub.agent, ...keep, proxy: o.proxy ?? signInProxyOf(sub.agent, o.user), state: "starting" });
+  const started = signing = { agent: sub.agent, ...keep, proxy: o.proxy ?? signInProxyOf(sub.agent, o.user), state: "starting" };
   renderProviders();
   try {
     const r = await api("plugin-signin/prompt", { provider: sub.pid, method, inputs });
@@ -12753,7 +12754,7 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
     if (o.user) body.user = o.user;
     if (o.proxy != null) body.proxy = o.proxy;
     const s = await api("plugin-signin", body);
-    if (signing !== started) return void api("signin/" + s.id + "/cancel", {}).catch(() => {});
+    if (signing !== started) return void endSignIn(s.id);
     signing = { ...s, ...keep };
     // opened: the plugin's own CLI opened the page already (Grok Build's)
     if (web && signing.url && !signing.opened && !signing.linkOnly) signInPage(signing.url);
@@ -12805,8 +12806,10 @@ async function pluginKey(sub, key) {
 // inLang: a plugin's sign-in words (labels, messages, hints) in the window's language
 const inLang = (by, s) => (by && typeof by === "object" && (by[locale] || by[locale.split("-")[0]])) || s;
 
-// importWay: an account another tool is signed in to comes in from its file
-const importWay = (sub, s = importSay(sub.agent), b = el("button", "link import-way", s.instead || t("Import from a file instead…"))) => ((b.title = s.from), (b.onclick = () => startImport(sub.agent)), b);
+// importWay: an account another tool is signed in to comes in from its file;
+// actsOf: the row of other ways under a sign-in's words, made when the first goes in
+const importWay = (sub, s = importSay(sub.agent), b = el("button", "link", s.instead || t("Import from a file instead…"))) => ((b.title = s.from), (b.onclick = () => startImport(sub.agent)), b);
+const actsOf = (tt) => tt.querySelector(".acts") || tt.appendChild(el("span", "acts"));
 
 // renderPluginAsk: a plugin sign-in's step before the browser — the way
 // to sign in, a question, or the key.
@@ -12817,7 +12820,6 @@ function renderPluginAsk(sub) {
   const flow = signing;
   const close = el("button", "text", t("Cancel"));
   close.onclick = cancelSignIn;
-  const acts = () => tt.querySelector(".acts") || tt.appendChild(el("span", "acts"));
   if (signing.state === "method") {
     tt.append(el("span", "n", t("How do you sign in to {name}?", { name: sub.name })),
       el("span", "s", t("The plugin {spec} signs in and sends {name}'s requests; magpie only passes them on.", { spec: sub.plugin.spec, name: sub.name })));
@@ -12829,7 +12831,7 @@ function renderPluginAsk(sub) {
       b.onclick = () => startPluginSignIn(sub, i, {}, { user: flow.forUser, proxy: flow.picked });
       ch.append(b);
     });
-    if (sub.importable) acts().append(importWay(sub));
+    if (sub.importable) actsOf(tt).append(importWay(sub));
     return box;
   }
   const q = signing.prompt;
@@ -12853,9 +12855,9 @@ function renderPluginAsk(sub) {
         signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked };
         renderProviders();
       };
-      acts().append(other);
+      actsOf(tt).append(other);
     }
-    if (sub.importable && first) acts().append(importWay(sub));
+    if (sub.importable && first) actsOf(tt).append(importWay(sub));
     return box;
   }
   const key = flow.state === "key";
@@ -12949,7 +12951,7 @@ function renderStepPlan(sp, id) {
 
 function cancelSignIn() {
   stopSignIn();
-  if (signing?.behind) api("signin/" + signing.behind + "/cancel", {}).catch(() => {});
+  if (signing?.behind) endSignIn(signing.behind);
   signing = null;
   renderProviders();
 }
@@ -12969,7 +12971,7 @@ function signInThrough(sub, v) {
   const f = signing;
   const o = { user: f?.forUser, proxy: v };
   if (!sub.plugin) return startSignIn(sub.agent, true, f?.site, o); // which ends this one
-  if (f?.id && signingOpen()) api("signin/" + f.id + "/cancel", {}).catch(() => {});
+  if (f?.id && signingOpen()) endSignIn(f.id);
   startPluginSignIn(sub, f?.method, f?.inputs || {}, o);
 }
 
@@ -13079,7 +13081,7 @@ const startExport = (agent) => signAsk({ agent, state: "export", format: "sub2ap
 function dropSigningIn(id) {
   const p = typeof id === "string" && providers?.providers?.find((x) => x.id === id);
   if (!p?.account || !signing || signing.agent !== p.account.agent || signing.state === "importing") return;
-  if (signing.id) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
+  stopSignIn();
   signing = null;
 }
 
@@ -13295,8 +13297,6 @@ function renderSigning(sub) {
     form.append(url, submit);
     tt.append(form, why);
   }
-  // the row of other ways, made when the first one goes in
-  const acts = () => tt.querySelector(".acts") || tt.appendChild(el("span", "acts"));
   const keyWay = sub.plugin && signing.method != null && !signing.pasteCode && !signing.pasteKey && signing.state === "waiting"
     ? (sub.plugin.methods || []).findIndex((m) => m.type === "api") : -1;
   if (keyWay >= 0 && keyWay !== signing.method && !(sub.moved && sub.importable)) {
@@ -13306,7 +13306,7 @@ function renderSigning(sub) {
       stopSignIn();
       startPluginSignIn(sub, keyWay);
     };
-    acts().append(k);
+    actsOf(tt).append(k);
   }
   // a moved subscription goes straight to its plugin's usual way (#777:
   // one click, as the built-in did); ways other than that one and the key
@@ -13320,15 +13320,15 @@ function renderSigning(sub) {
       signing = { agent: sub.agent, state: "method" };
       renderProviders();
     };
-    acts().append(other);
+    actsOf(tt).append(other);
   }
   if (sub.agent === "codex" && !sub.plugin && signing.state === "waiting")
-    acts().append(codexWay(sub, signing.site === "device", { user: signing.forUser, proxy: signing.picked }));
-  if (sub.importable) acts().append(importWay(sub));
+    actsOf(tt).append(codexWay(sub, signing.site === "device", { user: signing.forUser, proxy: signing.picked }));
+  if (sub.importable) actsOf(tt).append(importWay(sub));
   if (sub.agent === "claude") {
     const tok = el("button", "link", t("Use a setup-token instead…"));
     tok.onclick = () => startClaudeToken();
-    acts().append(tok);
+    actsOf(tt).append(tok);
   }
   // the one way to put it away (#526): a Close beside Open again did what
   // this does, two buttons for one thing
@@ -13820,7 +13820,7 @@ function codexNote(cls, n, s) {
 // is kept behind the import; that address pasted here finishes it.
 function startImport(agent, accessOnly = false) {
   const behind = signingOpen() && signing.pasteCallback ? signing.id : signing?.behind;
-  if (signingOpen() && signing.id !== behind) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
+  if (signingOpen() && signing.id !== behind) endSignIn(signing.id);
   signing = { agent, state: "import", text: "", files: [], behind, accessOnly };
   renderProviders();
   document.querySelector(".signing.import textarea")?.focus();

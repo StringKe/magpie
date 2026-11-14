@@ -121,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-ask-ways-${engine}-${lang}.png`) });
 
         // an import from a file, from the first question: the plugin's words, nothing signed in
-        await box.locator("button.import-way", { hasText: w.imp }).click();
+        await box.locator("button.link", { hasText: w.imp }).click();
         const imp = sheet.locator(".signing.import");
         await imp.locator("span.s", { hasText: w.from }).waitFor();
         assert.equal(await imp.locator("textarea").count(), 1);
@@ -133,7 +133,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator("button.other-ways", { hasText: w.other }).click();
         await box.locator("span.n", { hasText: w.how }).waitFor();
         assert.deepEqual(await box.locator(".choices button[data-method]").allTextContents(), w.ways);
-        assert.equal(await box.locator("button.import-way", { hasText: w.imp }).count(), 1);
+        assert.equal(await box.locator("button.link", { hasText: w.imp }).count(), 1);
         await box.locator('.choices button[data-method="2"]').click();
         const key = sheet.locator('.signing input[type="password"]');
         await key.waitFor();
@@ -149,14 +149,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await field.waitFor();
         assert.equal(await field.getAttribute("aria-label"), w.url);
         assert.equal(await box.locator("button.other-ways").count(), 0);
-        assert.equal(await box.locator("button.import-way").count(), 0);
+        assert.equal(await box.locator("button.link", { hasText: w.imp }).count(), 0);
         assert.equal(asked.filter(([k]) => k === "signin").length, 0, "importing started a sign-in");
         await box.locator("button.text:not(.primary)").first().click(); // Cancel
 
         // the import chosen while a sign-in starts: the import stays, and the sign-in the server began is cancelled
         await sheet.locator('.tile[data-pick="Kiro"]').click();
         await box.locator(".choices button", { hasText: w.options[1] }).click();
-        await box.locator("button.import-way", { hasText: w.imp }).click();
+        await box.locator("button.link", { hasText: w.imp }).click();
         await page.waitForTimeout(1200);
         assert.equal(await sheet.locator(".signing.import textarea").count(), 1, "the sign-in took the import box over");
         assert.deepEqual(asked.filter(([k]) => k === "signin" || k === "cancel").map(([k]) => k), ["signin", "cancel"]);
