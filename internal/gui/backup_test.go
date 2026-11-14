@@ -28,6 +28,7 @@ func sandboxHome(t *testing.T) string {
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(h, ".local", "share"))
 	t.Setenv("PATH", "")
 	for _, v := range agentenv.Vars {
 		t.Setenv(v, "")
