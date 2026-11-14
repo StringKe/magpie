@@ -402,6 +402,12 @@ under the provider's proxy, cancellable like a sign-in, at most 100 a call.
 `POST /api/signin/import` sends a plugin subscription's files there
 (`provider.ImportPluginFiles`), and the GUI's "Import accounts from a
 file…" shows for every importable plugin subscription, moved built-ins
-included (`pluginSubs`, `subOf`, `importSay` in app.js). The vendor check
-(refresh, account lookup) is the plugin's, as its sign-in is. Tests:
-`TestPluginImportFiles`, `tests/plugin-import.test.cjs`.
+included (`pluginSubs`, `subOf`, `importSay` in app.js). Before any account
+exists, "Import from a file instead…" (`importWay`) is offered on the sign-in's
+ways and its first question as well as in the waiting box, so a first account
+can come in without starting a browser sign-in (Kiro's refresh tokens). A
+sign-in still starting when the import is chosen is dropped and cancelled on
+the server (`startPluginSignIn` compares its own flow, not the agent). The
+vendor check (refresh, account lookup) is the plugin's, as its sign-in is.
+Tests: `TestPluginImportFiles`, `tests/plugin-import.test.cjs`,
+`tests/plugin-ask-ways.test.cjs`.

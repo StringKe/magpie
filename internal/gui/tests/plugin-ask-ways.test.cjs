@@ -6,7 +6,10 @@
 // first question now has "Other ways to sign in…", as the waiting box has;
 // a later question (the Start URL) doesn't. And the plugin's words show in
 // the window's language when it gives them by language (labels, messages,
-// hints), as the rest of the sheet does, else as written.
+// hints), as the rest of the sheet does, else as written. A plugin that
+// takes accounts from a file (auth.import: Kiro's refresh tokens) offers
+// that from the first question and the ways too, so a first account can
+// come in without starting a browser sign-in.
 // English and Chinese; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -18,6 +21,7 @@ const assets = path.resolve(__dirname, "../assets");
 
 const plugins = [
   { id: "kiro", pid: "kiro", name: "Kiro", icon: "generic", spec: "@magpie-community/opencode-kiro-auth", signedIn: false, models: 3,
+    importable: true, importFrom: "Choose a JSON file of Kiro sign-ins", importFroms: { zh: "选择 Kiro 登录凭证的 JSON 文件" },
     methods: [
       { type: "oauth", label: "Kiro (Google, GitHub, AWS Builder ID, IAM Identity Center)", labels: { zh: "Kiro（Google、GitHub、AWS Builder ID、IAM Identity Center）" } },
       { type: "oauth", label: "Kiro CLI's or Kiro IDE's sign-in", labels: { zh: "Kiro CLI 或 Kiro IDE 已登录的账号" } },
@@ -56,7 +60,13 @@ function server(lang, asked) {
       if (inputs.loginMethod === "enterprise" && !inputs.startUrl) return json({ prompt: startURL, inputs });
       return json({ prompt: null, inputs });
     }
-    if (url.pathname === "/api/plugin-signin") { asked.push(["signin", body()]); return json({ id: "s1", agent: "kiro", state: "waiting", url: "https://fake.test/kiro" }); }
+    if (url.pathname === "/api/plugin-signin") {
+      asked.push(["signin", body()]);
+      // Builder ID's start answers late: time to choose the import meanwhile
+      if (body().inputs?.loginMethod === "builderid") await new Promise((r) => setTimeout(r, 800));
+      return json({ id: "s1", agent: "kiro", state: "waiting", url: "https://fake.test/kiro" });
+    }
+    if (url.pathname === "/api/signin/s1/cancel") { asked.push(["cancel"]); return json({}); }
     if (/^\/api\/signin\/s\d+$/.test(url.pathname)) return new Promise(() => {}); // stays waiting
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -68,6 +78,7 @@ function server(lang, asked) {
 const L = {
   en: {
     ask: "Choose a sign-in method", other: "Other ways to sign in…", how: "How do you sign in to",
+    imp: "Import from a file instead…", from: "Choose a JSON file of Kiro sign-ins",
     options: ["IAM Identity Center (organization Start URL)", "AWS Builder ID", "Kiro sign-in page"],
     hint: "Sign in to your organization with its AWS Start URL",
     ways: ["Kiro (Google, GitHub, AWS Builder ID, IAM Identity Center)", "Kiro CLI's or Kiro IDE's sign-in", "Kiro API key (ksk_…)"],
@@ -75,6 +86,7 @@ const L = {
   },
   zh: {
     ask: "选择登录方式", other: "其他登录方式…", how: "用哪种方式登录",
+    imp: "改为从文件导入…", from: "选择 Kiro 登录凭证的 JSON 文件",
     // the third gives no Chinese: shown as the plugin wrote it
     options: ["IAM Identity Center（组织 Start URL）", "AWS Builder ID", "Kiro sign-in page"],
     hint: "用组织的 AWS Start URL 登录",
@@ -108,10 +120,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await box.locator(".choices button").first().getAttribute("title"), w.hint);
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-ask-ways-${engine}-${lang}.png`) });
 
-        // its other ways, the key among them
+        // an import from a file, from the first question: the plugin's words, nothing signed in
+        await box.locator("button.import-way", { hasText: w.imp }).click();
+        const imp = sheet.locator(".signing.import");
+        await imp.locator("span.s", { hasText: w.from }).waitFor();
+        assert.equal(await imp.locator("textarea").count(), 1);
+        await imp.locator("button.text:not(.primary)").first().click(); // Cancel
+        await sheet.locator('.tile[data-pick="Kiro"]').click();
+        await box.locator("span.n", { hasText: w.ask }).waitFor();
+
+        // its other ways, the key among them, and the import beside them
         await box.locator("button.other-ways", { hasText: w.other }).click();
         await box.locator("span.n", { hasText: w.how }).waitFor();
         assert.deepEqual(await box.locator(".choices button[data-method]").allTextContents(), w.ways);
+        assert.equal(await box.locator("button.import-way", { hasText: w.imp }).count(), 1);
         await box.locator('.choices button[data-method="2"]').click();
         const key = sheet.locator('.signing input[type="password"]');
         await key.waitFor();
@@ -127,6 +149,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await field.waitFor();
         assert.equal(await field.getAttribute("aria-label"), w.url);
         assert.equal(await box.locator("button.other-ways").count(), 0);
+        assert.equal(await box.locator("button.import-way").count(), 0);
+        assert.equal(asked.filter(([k]) => k === "signin").length, 0, "importing started a sign-in");
+        await box.locator("button.text:not(.primary)").first().click(); // Cancel
+
+        // the import chosen while a sign-in starts: the import stays, and the sign-in the server began is cancelled
+        await sheet.locator('.tile[data-pick="Kiro"]').click();
+        await box.locator(".choices button", { hasText: w.options[1] }).click();
+        await box.locator("button.import-way", { hasText: w.imp }).click();
+        await page.waitForTimeout(1200);
+        assert.equal(await sheet.locator(".signing.import textarea").count(), 1, "the sign-in took the import box over");
+        assert.deepEqual(asked.filter(([k]) => k === "signin" || k === "cancel").map(([k]) => k), ["signin", "cancel"]);
         assert.deepEqual(errors, []);
       });
     }
