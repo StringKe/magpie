@@ -1702,14 +1702,48 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 	return b.String(), n
 }
 
-// allows says the user lets v go as written (Options.Allow).
+// allows says the user lets v go as written (Options.Allow): one value in
+// full, or a pattern with * in it, a kind of host or route name added as
+// it was met (*-singapore-*, binedge-*). Case is no matter either way.
 func (o Options) allows(v string) bool {
 	for _, a := range o.Allow {
-		if strings.EqualFold(strings.TrimSpace(a), v) {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if !strings.Contains(a, "*") {
+			if strings.EqualFold(a, v) {
+				return true
+			}
+			continue
+		}
+		if wildcardEqual(a, v) {
 			return true
 		}
 	}
 	return false
+}
+
+// wildcardEqual matches pattern, in which * stands for any run of
+// characters (none too), against v, ignoring case.
+func wildcardEqual(pattern, v string) bool {
+	parts := strings.Split(strings.ToLower(pattern), "*")
+	v = strings.ToLower(v)
+	if len(parts) == 1 {
+		return parts[0] == v
+	}
+	if !strings.HasPrefix(v, parts[0]) {
+		return false
+	}
+	v = v[len(parts[0]):]
+	for _, p := range parts[1 : len(parts)-1] {
+		k := strings.Index(v, p)
+		if k < 0 {
+			return false
+		}
+		v = v[k+len(p):]
+	}
+	return strings.HasSuffix(v, parts[len(parts)-1])
 }
 
 func containsAny(s string, subs []string) bool {

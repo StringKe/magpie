@@ -89,12 +89,18 @@ func shapeOf(kind, v string) (string, bool) {
 	if _, personal := kindCats[kind]; personal || kind == "TERM" || len(v) < minShape {
 		return "", false
 	}
+	head := keyHead(v)
+	if head == "" {
+		// a key with no head of a kind goes as a placeholder: a made-up key
+		// with no head reads as a real key of a vendor nobody has
+		// (Illuminate -> Zedxkjcbko), and the agent can't tell it from one
+		return "", false
+	}
 	for i := 0; i < len(v); i++ {
 		if !shapeByte(v[i]) {
 			return "", false
 		}
 	}
-	head := keyHead(v)
 	rest := v[len(head):]
 	// a hex key's characters are any hex digit, of the case it has
 	hexLower, hexUpper := true, true

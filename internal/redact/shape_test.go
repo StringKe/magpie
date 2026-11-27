@@ -58,12 +58,19 @@ func TestShapeKeepsForm(t *testing.T) {
 	if got := Restore("use "+f+" here", false); got != "use "+shapeKey+" here" {
 		t.Fatalf("restored %q", got)
 	}
-	// a hex key stays hex of its case
-	for _, v := range []string{"9f2c4e1a7b3d5c8e9f2c4e1a7b3d5c8e", "ghp_Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78", "sk-proj-Xy12_ab-CD34ef56GH78ij90KL12mn34"} {
+	// a prefixed key stays of its form: hex of its case, its head as it is
+	for _, v := range []string{"ghp_Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78", "sk-proj-Xy12_ab-CD34ef56GH78ij90KL12mn34", "AKIA3VYQZ7K2M4N5P6Q7"} {
 		f, ok := shapeOf("API_KEY", v)
-		hex := strings.Trim(v, "0123456789abcdef") == ""
-		if !ok || f == v || hex && (len(f) != len(v) || strings.Trim(f, "0123456789abcdef") != "") || !hex && !sameForm(f, v) {
+		if !ok || f == v || !sameForm(f, v) {
 			t.Fatalf("%q as %q", v, f)
+		}
+	}
+	// a key with no head of a kind goes as a placeholder: a made-up key
+	// reads as a real key of a vendor nobody has (Illuminate ->
+	// Zedxkjcbko), and neither the model nor the agent can tell it from one
+	for _, v := range []string{"9f2c4e1a7b3d5c8e9f2c4e1a7b3d5c8e", "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"} {
+		if f, ok := shapeOf("SECRET", v); ok {
+			t.Errorf("%q has no head, yet it went as %q", v, f)
 		}
 	}
 }

@@ -319,6 +319,11 @@ func modelFits(s string, a, b int, kind string, args bool) bool {
 	if publicID(s, a, b) {
 		return false
 	}
+	if kind == "SECRET" && chainAddress(v) && !secretCued(s, a) {
+		// a public address on a chain anyone can read: masked, the agent
+		// was told to rotate a contract
+		return false
+	}
 	if evmRe.MatchString(v) {
 		// a wallet's or a contract's address (0x and 40 hex digits) is
 		// public, on its chain for anyone to read, and the vendor's model
@@ -380,6 +385,9 @@ func modelFits(s string, a, b int, kind string, args bool) bool {
 			return numberNamedSecret(s, a)
 		}
 		if wordsOnly(v) && !assignedSecret(s, a) {
+			return false
+		}
+		if codeName(v) && !assignedSecret(s, a) && !secretCued(s, a) {
 			return false
 		}
 		return !hexRe.MatchString(v) || secretCued(s, a)
@@ -446,6 +454,46 @@ var wordsOnlyRe = lazyre.New(`^_*[a-z]+(?:[-._][a-z]+)*_*/?$`)
 // PASSWORD=opensesame, "password": "letmeinplease", the wifi password is
 // purplemonkey.
 func wordsOnly(v string) bool { return wordsOnlyRe.MatchString(v) }
+
+// codeName says v is a name in code, not a value: a class's or a
+// product's (Speechmatics, JazzCash), an identifier (dev_worker5), a
+// host's or a route's name (edge-san-jose-01, edge-singapore-01,
+// billing-workspace), a user agent's version (Mozilla/5.0), a file's
+// path (config/service.key), or a field read through a class
+// (PaymentClient.merchant_api_key). The local model took each for a
+// secret, and the agent read a made-up key where a name was. A secret
+// written as one is given a secret's name (api_key=) or has its shape, so
+// a name taken for a secret is masked only when one says so (modelFits).
+func codeName(v string) bool {
+	if len(v) < 8 {
+		return false
+	}
+	for _, re := range []*lazyre.RE{pascalRe, camelNameRe, snakeIdentRe, hostNameRe, agentVersionRe, relPathRe, classFieldRe} {
+		if re.MatchString(v) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// a class's or a product's name: one word, a capital and lower case
+	pascalRe = lazyre.New(`^[A-Z][a-z]{3,23}$`)
+	// a product's name in camel case (JazzCash, PayPal, YouTube)
+	camelNameRe = lazyre.New(`^[A-Z][a-z]+(?:[A-Z][a-z]+)+$`)
+	// an identifier: lower case, digits and underscores, at least one
+	snakeIdentRe = lazyre.New(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$`)
+	// a host's, a route's or a repository's name: lower-case words joined
+	// by dashes (edge-san-jose-01, billing-workspace), at least one dash
+	hostNameRe = lazyre.New(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:-\d{1,2})?$`)
+	// a program's version as a user agent or a log writes it (Mozilla/5.0,
+	// nginx/1.25.3)
+	agentVersionRe = lazyre.New(`^[A-Za-z][A-Za-z0-9.]*/\d+(?:\.\d+)+$`)
+	// a file's path from here (config/service.key)
+	relPathRe = lazyre.New(`^(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.[a-z]{1,5}$`)
+	// a field read through a class (PaymentClient.merchant_api_key)
+	classFieldRe = lazyre.New(`^[A-Z][A-Za-z0-9]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$`)
+)
 
 // assignedSecret says the value at s[a] is given to a secret's name: the
 // name, then =, :, is or 是 (and the quotes around them), right before it.
