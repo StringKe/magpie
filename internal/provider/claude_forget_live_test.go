@@ -42,6 +42,31 @@ func TestForgetLiveClaudeSwitchesFirst(t *testing.T) {
 	}
 }
 
+func TestForgetSelectedClaudeKeepsItsOnlySignIn(t *testing.T) {
+	_, _ = claudeThree(t)
+	users, active := loginUsers(Logins("claude"))
+	if len(users) != 3 || active == "" {
+		t.Fatalf("fixture: %v, active %q", users, active)
+	}
+	picked := []string{active}
+	for _, user := range users {
+		if user != active {
+			picked = append(picked, user)
+		}
+	}
+	results, err := ForgetSelectedLogins("claude", picked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || results[0].User != active || !strings.Contains(results[0].Error, "only account") ||
+		results[1].Error != "" || results[2].Error != "" {
+		t.Fatalf("removal results: %+v", results)
+	}
+	if left, now := loginUsers(Logins("claude")); len(left) != 1 || left[0] != active || now != active {
+		t.Fatalf("the original login should remain: %v, active %q", left, now)
+	}
+}
+
 // Claude Code's account in use is never signed out by a removal, even its
 // only one: its sign-in may be in the keychain, and magpie serves its
 // saved accounts while it is signed out (claudeStandIn). The refusal says

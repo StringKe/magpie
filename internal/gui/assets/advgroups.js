@@ -9,6 +9,23 @@
 // editor's chips are drawn by maker from the first and never move (#7051's
 // wait covers both).
 import "./modelorder.js";
+
+window.accountPoolEnds = function (p, logins, isOn) {
+  const capped = (l) => accountCapOf(p, l.user) || windowCapsOf(p, l.user);
+  if (!(logins.some(capped) || p.capStop || p.capCareful)) return null;
+  const box = el("div", "pool-ends");
+  for (const [k, say, tip] of [["capStop", "Don't go to fallbacks when every account is at its cap", "Off: once every account in use is at its cap, requests go on to this provider's fallbacks (other providers or keys). On: they get 429 and nothing else is tried."],
+    ["capCareful", "Check usage again near a cap", "On: an account near its cap has its usage read again before a request. One whose usage can't be read is held."]]) {
+    const [l, c] = tick(t(say), !!p[k]);
+    l.title = t(tip);
+    c.onchange = () => accountAction("provider/" + k.toLowerCase(), { id: p.id, [k]: c.checked }, t("Saved"));
+    box.append(l);
+  }
+  const open = logins.filter((l) => isOn(l) && !capped(l)).map((l) => l.user);
+  if (open.length) box.append(el("span", "note", t("No cap on {users}: used to 100% of each window", { users: open.join(", ") })));
+  return box;
+};
+
 (() => {
   const GROUPS = [
     ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors", "Streaming"]],
