@@ -11,7 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn, openPart } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, openPart, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -21,6 +21,14 @@ const words = {
   "zh-TW": { auto: "自動更新", restart: "自動重新啟動更新", whileOn: "自動更新開啟時生效", what: "新版本下載完成後自動重新啟動到新版本，不會中斷 Agent 的請求" },
   ja: { auto: "自動アップデート", restart: "自動で再起動", whileOn: "自動アップデートがオンのとき", what: "アップデートのダウンロード後、エージェントのリクエストを中断せずに再起動して適用します" },
   de: { auto: "Automatische Updates", restart: "Automatisch neu starten", whileOn: "Solange automatische Updates aktiv sind", what: "Startet nach dem Download eines Updates neu, ohne eine Agent-Anfrage abzubrechen" },
+};
+
+const restoreWords = {
+  en: "Restore the main window after updating",
+  zh: "更新后恢复主窗口",
+  "zh-TW": "更新後恢復主視窗",
+  ja: "アップデート後にメインウィンドウを復元",
+  de: "Hauptfenster nach dem Update wiederherstellen",
 };
 
 function settingsPayload(lang, ctl) {
@@ -38,6 +46,7 @@ function settingsPayload(lang, ctl) {
   if (ctl.off) s.noAutoUpdate = true;
   if (ctl.every) s.updateEvery = ctl.every;
   if (ctl.restart) s.autoRestart = true;
+  if (ctl.restore) s.restoreWindowAfterUpdate = true;
   return s;
 }
 
@@ -45,7 +54,7 @@ function server(lang, ctl) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${!!ctl.web}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: settingsPayload(lang, ctl), fx: settingsPayload(lang, ctl).fx });
     if (url.pathname === "/api/settings") {
@@ -54,6 +63,7 @@ function server(lang, ctl) {
         ctl.off = !!body.noAutoUpdate;
         ctl.every = body.updateEvery === 360 ? 0 : body.updateEvery;
         ctl.restart = !!body.autoRestart;
+        ctl.restore = !!body.restoreWindowAfterUpdate;
         ctl.saves.push(body);
       }
       return json(settingsPayload(lang, ctl));
@@ -183,6 +193,84 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await scrolls(page), before, "the click must not scroll the page");
         assert.deepEqual(errors, []);
         await page.context().close();
+      });
+    }
+  });
+
+  test(engine + ": after an automatic restart, restoring the window is a desktop preference", async (t) => {
+    const browser = engine === "webkit" ? await webkit.launch() : await chromium.launch({ channel: "chromium" });
+    t.after(() => browser.close());
+    const surfaces = [
+      ["en", "MacIntel", 1100], ["zh", "MacIntel", 420], ["zh-TW", "Win32", 420], ["ja", "Win32", 1100], ["de", "MacIntel", 420],
+      ["en", "Linux x86_64", 1100], ["en", "MacIntel", 1100, true], ["en", "Win32", 1100, true],
+    ];
+    for (const [lang, platform, width, web] of surfaces) {
+      await t.test(`${lang} at ${width} on ${platform}${web ? " web" : ""}`, async (t) => {
+        const ctl = { state: "", checks: 0, saves: [], web };
+        const supported = !web && !platform.startsWith("Linux");
+        if (!supported) ctl.restore = true; // a hidden preference still travels with other settings
+        const context = await browser.newContext({ viewport: { width, height: 640 }, reducedMotion: "reduce" });
+        t.after(() => context.close());
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        await page.addInitScript((name) => Object.defineProperty(navigator, "platform", { get: () => name }), platform);
+        const errors = [];
+        page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
+        await page.route("**/*", server(lang, ctl));
+        await watchSettingsReads(page);
+        const showAbout = async () => {
+          await settingsDrawn(page);
+          await openPart(page, "about");
+          await page.locator("#updateSourcePick[data-value]").waitFor();
+        };
+        await page.goto("http://magpie.test/?view=settings");
+        await showAbout();
+        const restore = page.locator(".update-restore-window-row");
+        const automatic = page.locator(".update-auto-row");
+        const restart = page.locator(".update-restart-row");
+        const choice = (row, on) => row.locator(`.opt[data-seg="${on ? "on" : "off"}"]`);
+        const pick = async (row, on) => {
+          const control = choice(row, on);
+          await reach(page, control);
+          const [saved] = await Promise.all([
+            page.waitForResponse((r) => new URL(r.url()).pathname === "/api/settings" && r.request().method() === "POST"),
+            control.click(),
+          ]);
+          assert.ok(saved.ok());
+          await choice(row, on).and(row.locator('[aria-pressed="true"]')).waitFor();
+        };
+        if (supported) {
+          assert.equal(await restore.count(), 1);
+          assert.equal(await restore.locator(".name").textContent(), restoreWords[lang]);
+          assert.equal(await choice(restore, false).getAttribute("aria-pressed"), "true");
+          assert.equal(await choice(restore, true).isDisabled(), true, "automatic restart is off by default");
+          await pick(restart, true);
+          await choice(restore, true).and(restore.locator(".opt:enabled")).waitFor();
+          assert.equal(ctl.saves.at(-1).restoreWindowAfterUpdate, false);
+          await pick(restore, true);
+          assert.equal(ctl.saves.at(-1).restoreWindowAfterUpdate, true);
+          await page.reload();
+          await showAbout();
+          assert.equal(await choice(restore, true).getAttribute("aria-pressed"), "true");
+          const bounds = await restore.boundingBox();
+          assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, "restore row fits its viewport");
+          await pick(restart, false);
+          await choice(restore, true).and(restore.locator(".opt:disabled")).waitFor();
+          assert.equal(ctl.saves.at(-1).restoreWindowAfterUpdate, true);
+          await pick(restart, true);
+          await choice(restore, true).and(restore.locator(".opt:enabled")).waitFor();
+        } else assert.equal(await restore.count(), 0);
+        await pick(automatic, false);
+        assert.equal(ctl.saves.at(-1).restoreWindowAfterUpdate, true, "saving another setting keeps the choice");
+        if (supported) {
+          await choice(restore, true).and(restore.locator(".opt:disabled")).waitFor();
+          assert.equal(await choice(restore, true).getAttribute("aria-pressed"), "true");
+          await pick(automatic, true);
+          await pick(restore, false);
+          assert.equal(ctl.saves.at(-1).restoreWindowAfterUpdate, false);
+        }
+        assert.deepEqual(errors, []);
       });
     }
   });

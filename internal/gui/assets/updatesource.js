@@ -1,11 +1,36 @@
+window.drawUpdateSettings = function (row, mirror, source, pill, s, keep) {
+  restoreWindowRow(row, mirror, s, keep);
+  renderUpdateMirror(mirror, s);
+  updateSourcePick(source, s, keep);
+  pillQuiet(pill, s);
+  hookFold(source.parentElement, s);
+};
+
+function restoreWindowRow(row, before, s, keep) {
+  if (web || !(MAC || document.documentElement.classList.contains("win"))) return;
+  const disabled = s.noAutoUpdate || !s.autoRestart;
+  const name = t("Restore the main window after updating");
+  const sub = disabled ? t("While automatic updates and automatic restart are on.")
+    : t("Reopens the main window in its previous position if it was open. Waits for full screen to end before restarting.");
+  const control = segsOO(s.restoreWindowAfterUpdate, (restoreWindowAfterUpdate) => savePrefs({ ...keep, restoreWindowAfterUpdate }));
+  control.setAttribute("role", "group");
+  control.setAttribute("aria-label", name);
+  for (const button of control.children) button.disabled = disabled;
+  const r = row(name, sub, "", control);
+  r.classList.add("update-restore-window-row");
+  r.classList.toggle("off", disabled);
+  before.before(r);
+}
+
 // Settings › About's Update source (RootSir and Sakugar_ on X): where an
 // update is read and downloaded from, one menu button as the language's is.
-// app.js imports this when the page is drawn, so it weighs nothing on the
-// core. "" is automatic; site never goes to GitHub, github never to
-// usemagpie.ai.
-window.updateSourcePick = function updateSourcePick(s, keep) {
+// "" is automatic; site never goes to GitHub, github never to usemagpie.ai.
+function updateSourcePick(row, s, keep) {
   const names = { "": "Automatic", site: "usemagpie.ai only", github: "GitHub only" };
-  const b = $("#updateSourcePick");
+  const b = el("button", "sess-pick pref-pick");
+  Object.assign(b, { type: "button", id: "updateSourcePick" });
+  menuOpener(b);
+  row.querySelector(".val").append(b);
   const chosen = s.updateSource in names ? s.updateSource : "";
   b.dataset.value = chosen;
   b.setAttribute("aria-label", t("Update source"));
@@ -17,7 +42,7 @@ window.updateSourcePick = function updateSourcePick(s, keep) {
       if (v !== chosen) savePrefs({ ...keep, updateSource: v });
     }, "Update source", "sess-menu", "right");
   };
-};
+}
 
 // Settings' Download source, drawn here with Update source so it weighs
 // nothing on the core; it says what the source picked does
@@ -66,7 +91,7 @@ window.renderUpdateMirror = function (r, s) {
 
 // the header's Update pill hidden by its × for 3 days, across the releases
 // out meanwhile (u.quiet): the row says so and offers it back
-window.pillQuiet = function (pill, s) {
+function pillQuiet(pill, s) {
   if (s.noUpdatePill) return;
   api(updatePath("update")).then((u) => {
     if (!pill.isConnected || !u?.quiet) return;
@@ -75,10 +100,10 @@ window.pillQuiet = function (pill, s) {
     back.onclick = () => skipUpdate("");
     pill.querySelector(".val").prepend(back);
   }, () => {});
-};
+}
 // in a container, the update webhook under Advanced after the page's list,
 // drawn by updatehook.js; out of one, none (and an old one goes)
-window.hookFold = function (about, s) {
+function hookFold(about, s) {
   if (!s.updateHookShow) return about.parentNode.querySelector(":scope > .update-hook-fold")?.remove();
   import("./updatehook.js").then(() => about.isConnected && drawHookFold(about, s), statusErr);
-};
+}

@@ -19,7 +19,7 @@ func (h *host) OpenRemote(link, title string) {
 		if w := h.remote; w != nil {
 			w.SetTitle(title)
 			w.SetURL(link)
-			showHere(w, true)
+			showHere(w)
 			return
 		}
 		if !h.remoteMake.begin(link, title) {
@@ -53,6 +53,6 @@ func (h *host) OpenRemote(link, title string) {
 			w.SetURL(nextLink)
 		}
 		w.Center()
-		showHere(w, true)
+		showHere(w)
 	})
 }

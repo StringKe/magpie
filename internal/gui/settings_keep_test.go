@@ -16,6 +16,29 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
+func TestSettingsSaveKeepsRestoreWindowAfterUpdate(t *testing.T) {
+	sandboxHome(t)
+	h := Handler(nil, nil)
+	for _, tc := range []struct {
+		body string
+		on   bool
+	}{
+		{`{"theme":"light"}`, false},
+		{`{"restoreWindowAfterUpdate":true}`, true},
+		{`{"theme":"dark"}`, true},
+		{`{"restoreWindowAfterUpdate":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("save %s: %d %s", tc.body, rec.Code, rec.Body)
+		}
+		if got := strings.Contains(rec.Body.String(), `"restoreWindowAfterUpdate":true`); got != tc.on {
+			t.Fatalf("save %s: restore after update is %t, want %t", tc.body, got, tc.on)
+		}
+	}
+}
+
 func TestSettingsSaveKeepsCorruptFile(t *testing.T) {
 	for _, tc := range []struct{ path, body string }{
 		{"/api/settings", `{"theme":"light"}`},

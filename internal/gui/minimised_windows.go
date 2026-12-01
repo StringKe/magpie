@@ -29,10 +29,7 @@ func showMinimised(w *application.WebviewWindow, maximise bool) {
 	wp := w32.WINDOWPLACEMENT{}
 	wp.Length = uint32(unsafe.Sizeof(wp))
 	if hwnd == 0 || !w32.GetWindowPlacement(hwnd, &wp) {
-		showHere(w, false) // shown quietly, as before #3495
-		if maximise {
-			w.Maximise()
-		}
+		showQuietly(w, maximise)
 		return
 	}
 	wp.ShowCmd = w32.SW_SHOWMINNOACTIVE
@@ -44,9 +41,6 @@ func showMinimised(w *application.WebviewWindow, maximise bool) {
 	var placed bool
 	quietly(uintptr(hwnd), func() { placed = w32.SetWindowPlacement(hwnd, &wp) })
 	if !placed {
-		showHere(w, false)
-		if maximise {
-			w.Maximise()
-		}
+		showQuietly(w, maximise)
 	}
 }

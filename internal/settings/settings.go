@@ -706,6 +706,9 @@ type Settings struct {
 	// restart ends the window and whatever an agent sends next waits for
 	// the gateway to be back. Nothing happens with NoAutoUpdate on.
 	AutoRestart bool `json:"autoRestart,omitempty"`
+	// RestoreWindowAfterUpdate reopens a visible desktop window after an
+	// automatic update. A full-screen window holds the restart until it exits.
+	RestoreWindowAfterUpdate bool `json:"restoreWindowAfterUpdate,omitempty"`
 	// UpdateMirror is a GitHub download mirror an update's file is fetched
 	// through, its prefix put before the release's github.com URL
 	// (https://mirror.example/https://github.com/…): "" for none, which is

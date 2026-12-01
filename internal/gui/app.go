@@ -126,7 +126,7 @@ type host struct {
 	mainMake    pendingMain
 	makingPanel bool
 	remoteMake  pendingRemote
-	// the main window placed as it was last left (placeMain), and so shown
+	// the main window placed as it was last left (reveal), and so shown
 	placed atomic.Pointer[application.WebviewWindow]
 
 	// the quick panel's shortcut bound now, "" for none (panelkey_app.go)
@@ -621,14 +621,19 @@ func Run(version string, showMain bool, link string) error {
 		})
 	}
 	updates.onWait = func() { application.InvokeSync(relabel) }
-	// Settings' AutoRestart, and the other restarts nobody clicked:
-	// back in the tray alone (restartBySelf)
-	updates.autoRestart = func() bool {
-		if restartBySelf() {
+	leaveAfterUpdate := func(started bool) bool {
+		if started {
 			leave(h.app.Quit)
-			return true
 		}
-		return false
+		return started
+	}
+	updates.autoRestart = func() bool { return leaveAfterUpdate(restartBySelf()) }
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		updates.restartOnClock = func() bool {
+			return restartDownloadedUpdate(settings.Shared(), h.updateWindow, func(window bool) bool {
+				return leaveAfterUpdate(restartInto(false, window, "", true))
+			})
+		}
 	}
 	updates.start()
 	news.start()

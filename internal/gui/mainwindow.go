@@ -39,6 +39,15 @@ func mainMacWindow() application.MacWindow {
 // casts its shadow and has rounded corners on Windows 11.
 func mainFrameless(goos string) bool { return goos == "windows" }
 
+func (h *host) updateWindow() updateWindow {
+	return application.InvokeSyncWithResult(func() updateWindow {
+		if h.main == nil || h.closing.Load() || !windowOpen(h.main) {
+			return updateWindow{}
+		}
+		return updateWindow{open: true, fullscreen: h.main.IsFullscreen()}
+	})
+}
+
 // captionJS tells the page whether the window is maximised, and keeps
 // Wails' resize edges inside the page off while it is. A frameless window
 // is resized by those edges (SM_CYSIZEFRAME pixels, Wails' drag.ts), which

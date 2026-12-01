@@ -32,7 +32,7 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 	// the window opens at the size it was last given, no smaller than its
 	// page's least at the text size (window_rule.go); maximised again, if it
 	// was: on Linux as it is made, elsewhere once it is first shown
-	// (placeMain)
+	// (reveal)
 	minW, minH := windowMin(z, 0, 0)
 	width, height := openSize(settings.Load().Window, minW, minH)
 	state := application.WindowStateNormal
@@ -83,7 +83,7 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 	}
 	// A resize is kept once it settles (settle): the size, or that the
 	// window is maximised. Nothing is kept of a window not placed and shown
-	// yet (placeMain: a text size can resize it, unmaximised as yet), one
+	// yet (placeAt: a text size can resize it, unmaximised as yet), one
 	// let go (0×0), or one full screen or minimised, which keeps what was
 	// kept before it went so; nor, on Linux, of one hidden by then, since
 	// X11 drops a hidden window's maximised state.
@@ -358,8 +358,16 @@ func (h *host) reveal(w *application.WebviewWindow, quiet, minimised bool) {
 		showMinimised(w, h.placeAt(w))
 		return
 	}
-	h.placeMain(w)
-	showHere(w, !quiet)
+	maximise := h.placeAt(w)
+	if quiet {
+		setMovesToActiveSpace(w, false)
+		showQuietly(w, maximise)
+		return
+	}
+	if maximise {
+		maximiseMain(w)
+	}
+	showHere(w)
 }
 
 // reopenMain answers a click on magpie's Dock icon (#1252). A window that is
@@ -384,54 +392,35 @@ const spaceSettle = 500 * time.Millisecond
 // showHere shows w and makes it key on the Space the user is on, wherever it
 // was last; on the main thread. It moves only while being shown: left on,
 // activating magpie in any way (the Dock, Command-Tab) would pull the open
-// window off its own Space onto the user's (#1252). Without focus, it is
-// shown and left behind the app the user is in (a restart by itself),
-// asking nothing of the user (showQuietly).
-func showHere(w *application.WebviewWindow, focus bool) {
+// window off its own Space onto the user's (#1252).
+func showHere(w *application.WebviewWindow) {
 	setMovesToActiveSpace(w, true)
-	if focus {
-		showWebview(w)
-		w.Focus()
-	} else {
-		showQuietly(w)
-	}
+	showWebview(w)
+	w.Focus()
 	time.AfterFunc(spaceSettle, func() {
 		application.InvokeAsync(func() { setMovesToActiveSpace(w, false) })
 	})
 }
 
-// placeMain puts the main window, made and not shown yet, as it was last
-// left; on the main thread, before its first Show. It goes back where it
-// was put (putBack). On Windows, a size kept
-// on a larger screen is fitted to this one's work area and centred: Windows
-// doesn't, and the title bar would be out of reach. Then, if it was
-// maximised, it is maximised again; on Linux it was made so (StartState),
-// since GTK can't be asked about a window not shown yet.
-//
-// StartState can't do it elsewhere: on the Mac the window is centred after
-// it is zoomed, and so isn't zoomed when shown; on Windows it shows the
-// window before its page has come. Maximised while hidden, it zooms as it
-// appears on the Mac, and Show (SW_SHOW) keeps it so on Windows. Restored,
-// it goes back to the size it opened at. Wails' Maximise lets go of the
+// maximiseMain restores maximisation after the window is placed, so
+// unmaximising returns it to that size and position. StartState is too
+// early: Wails centres the window after zooming it on the Mac and shows it
+// before the page is ready on Windows. Wails' Maximise lets go of the
 // window's least size until its own UnMaximise, which a restore from the
 // Mac's title bar isn't; the least is put back at once. Before, too: the Mac
 // makes a window a point short, under its least when its size is the
 // least, and the resize to it then would stop the zoom.
-//
-// A Mac window larger than its screen is left to the Mac, which shows it
-// fitted to the screen, and zoomed: zoomed here as well, it would restore
-// to its own size, which the Mac fits to the screen again, so it couldn't
-// be restored at all.
-func (h *host) placeMain(w *application.WebviewWindow) {
-	if h.placeAt(w) {
-		w.EnableSizeConstraints()
-		w.Maximise()
-		w.EnableSizeConstraints()
-	}
+func maximiseMain(w *application.WebviewWindow) {
+	w.EnableSizeConstraints()
+	w.Maximise()
+	w.EnableSizeConstraints()
 }
 
-// placeAt is placeMain short of maximising: it puts the window where and at
-// the size it was left, and says whether it is to be maximised.
+// placeAt puts the window back at its saved position and size, once per
+// window, and says whether to maximise it. An oversized Windows window
+// is fitted here. The Mac fits and zooms an oversized window itself, so
+// zooming it here too would leave it unable to unzoom. GTK starts
+// maximised using StartState since a hidden window cannot be queried.
 func (h *host) placeAt(w *application.WebviewWindow) (maximise bool) {
 	if h.placed.Swap(w) == w {
 		return false
@@ -472,7 +461,7 @@ func (h *host) putBack(w *application.WebviewWindow) bool {
 }
 
 // keepAt keeps where the main window has been moved to (settleAt): only a
-// window placed and shown (placeMain), up, and not maximised, full screen
+// window placed and shown (placeAt), up, and not maximised, full screen
 // or minimised, which are the screen's place and not one the user gave it
 // (Windows puts a minimised window at -32000, -32000).
 func (h *host) keepAt(w *application.WebviewWindow) {

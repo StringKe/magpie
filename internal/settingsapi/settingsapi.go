@@ -51,7 +51,7 @@ var Keys = []string{
 	"groupSink", "groupFirstToken", "groupPatience",
 	"searcher", "searcherThen", "searcherEffort", "searchFirst",
 	// updates
-	"noUpdatePill", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
+	"noUpdatePill", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "restoreWindowAfterUpdate", "updateChannel",
 }
 
 // Choices are the values a setting with a closed set takes, for
@@ -288,6 +288,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether a quit puts the agents back as they were
 	if _, sent := fields["restoreOnQuit"]; !sent {
 		in.RestoreOnQuit = cur.RestoreOnQuit
+	}
+	if _, sent := fields["restoreWindowAfterUpdate"]; !sent {
+		in.RestoreWindowAfterUpdate = cur.RestoreWindowAfterUpdate
 	}
 	// nor what a reply's model name says, which they sent as memberModel:
 	// a change of it is that, and else the name stays as it is (vendor

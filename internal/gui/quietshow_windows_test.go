@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/w32"
+	"github.com/yetone/magpie/internal/settings"
 	"golang.org/x/sys/windows"
 )
 
@@ -44,7 +45,7 @@ func TestRestartBySelfAsksNoAttention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"window", "tray"} {
+	for _, mode := range []string{"window", "maximised", "tray"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
@@ -168,7 +169,14 @@ func init() {
 			// start reads it (app.go)
 			markQuietRestart()
 			quiet, _ := takeQuietRestart()
-			showMain := mode == "window"
+			showMain := mode != "tray"
+			if mode == "maximised" {
+				s := settings.Load()
+				s.WindowMaximised = true
+				if err := settings.Save(s); err != nil {
+					fail("save maximised window: %v", err)
+				}
+			}
 			quietShow.Store(quiet && showMain)
 			quietMinimised.Store(false)
 			var navigated sync.Once
@@ -211,6 +219,9 @@ func init() {
 			if showMain {
 				if up, min := h.mainUp(); !up || min {
 					fail("mainUp says up=%v minimised=%v", up, min)
+				}
+				if maximised := onMain(h.main.IsMaximised); maximised != (mode == "maximised") {
+					fail("%s: main window maximised=%v", mode, maximised)
 				}
 				// drawn: its page says it is visible, not a blank webview
 				for drawn := false; !drawn; {

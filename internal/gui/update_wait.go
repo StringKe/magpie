@@ -254,6 +254,9 @@ func (u *updater) autoTick(s settings.Settings) {
 	}
 	u.mu.Lock()
 	restart, waiting, skip := u.autoRestart, u.waiting, u.autoSkip
+	if u.restartOnClock != nil {
+		restart = u.restartOnClock
+	}
 	u.mu.Unlock()
 	if restart == nil || waiting {
 		return
@@ -262,6 +265,24 @@ func (u *updater) autoTick(s settings.Settings) {
 		return
 	}
 	u.waitIdle(restart, false)
+}
+
+type updateWindow struct {
+	open       bool
+	fullscreen bool
+}
+
+// The preference is read again when the restart is about to install.
+// A full-screen window leaves the download ready for the next clock tick.
+func restartDownloadedUpdate(s settings.Settings, window func() updateWindow, restart func(bool) bool) bool {
+	if s.NoAutoUpdate || !s.AutoRestart {
+		return false
+	}
+	if !s.RestoreWindowAfterUpdate {
+		return restart(false)
+	}
+	w := window()
+	return !w.fullscreen && restart(w.open)
 }
 
 // restartAsked is the tray's Restart to update, restart doing it. With the

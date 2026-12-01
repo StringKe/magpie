@@ -66,6 +66,78 @@ func TestAutoRestartNeedsAReadyUpdate(t *testing.T) {
 	}
 }
 
+func TestRestartDownloadedUpdateWindowPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		automatic bool
+		restore   bool
+		window    updateWindow
+		want      string
+	}{
+		{"default", true, false, updateWindow{open: true, fullscreen: true}, "tray"},
+		{"automatic restart turned off", false, true, updateWindow{open: true}, ""},
+		{"window open", true, true, updateWindow{open: true}, "window"},
+		{"window closed or minimised", true, true, updateWindow{}, "tray"},
+		{"fullscreen", true, true, updateWindow{open: true, fullscreen: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			read := false
+			got := ""
+			restarted := restartDownloadedUpdate(settings.Settings{
+				AutoRestart: tc.automatic, RestoreWindowAfterUpdate: tc.restore,
+			}, func() updateWindow {
+				read = true
+				return tc.window
+			}, func(window bool) bool {
+				got = "tray"
+				if window {
+					got = "window"
+				}
+				return true
+			})
+			if got != tc.want || restarted != (tc.want != "") {
+				t.Fatalf("restart %q (%v), want %q", got, restarted, tc.want)
+			}
+			if read != (tc.automatic && tc.restore) {
+				t.Fatalf("window read: %t", read)
+			}
+		})
+	}
+}
+
+func TestScheduledUpdateRetriesAfterFullscreen(t *testing.T) {
+	busy := &fakeBusy{}
+	busy.set(gateway.Busy{Last: time.Now().Add(-time.Hour)})
+	u := &updater{state: "ready", latest: &update.Release{Version: "0.1.999"}}
+	quick(t, busy, u)
+	s := settings.Settings{AutoRestart: true, RestoreWindowAfterUpdate: true}
+	fullscreen := true
+	var launches []bool
+	u.autoRestart = func() bool {
+		t.Error("the scheduled restart took the tray-only path")
+		return false
+	}
+	u.restartOnClock = func() bool {
+		return restartDownloadedUpdate(s, func() updateWindow {
+			return updateWindow{open: true, fullscreen: fullscreen}
+		}, func(window bool) bool {
+			launches = append(launches, window)
+			return true
+		})
+	}
+	u.autoTick(s)
+	u.loops.Wait()
+	if len(launches) != 0 || u.json().State != "ready" {
+		t.Fatalf("while full-screen: launches %v, update %q", launches, u.json().State)
+	}
+	fullscreen = false
+	u.autoTick(s)
+	u.loops.Wait()
+	if len(launches) != 1 || !launches[0] {
+		t.Fatalf("after exiting full screen: launches %v, want [true]", launches)
+	}
+}
+
 // The update card's Cancel calls the restart off for that version: the
 // next tick doesn't wait for it again, a newer one is restarted into.
 func TestAutoRestartCalledOff(t *testing.T) {

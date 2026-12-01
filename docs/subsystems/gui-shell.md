@@ -1687,7 +1687,7 @@ A restart magpie makes by itself (Settings' Restart automatically,
 `magpie update` from a terminal, a Remote magpie's ask, another copy
 replacing this one's binary; `restartBySelf` in
 [`update.go`](../../internal/gui/update.go)) comes back in the tray
-alone, with no window, on every system, and takes no focus
+alone by default and takes no focus
 ([`quiet_restart.go`](../../internal/gui/quiet_restart.go)). It used to
 bring the window back when it was up (#2096), minimised if it was
 (#3495), and eating_dream on X, with checks every half hour, had it put
@@ -1695,6 +1695,18 @@ back over their work after every update. A restart the user clicked
 opens the window as it was. An older version restarting into this one
 still asks for its window as it was, and its mark (`<seconds>
 minimised`) is still read. See `TestRestartBySelfComesBackToTheTray`.
+
+On macOS and Windows, **Restore the main window after updating**
+(`restoreWindowAfterUpdate`, off by default) applies when the app
+automatically restarts into its own downloaded update. If the main
+window is open, the new process restores its saved size, position and
+maximisation without asking for focus. On macOS the restored window is
+ordered behind the active app. A full-screen window leaves the update
+ready until a later update tick finds it out of full screen. A closed
+or minimised window comes back to the tray alone. The setting is read
+again just before the scheduled restart. See `restartDownloadedUpdate`
+in [`update_wait.go`](../../internal/gui/update_wait.go) and
+`TestScheduledUpdateRetriesAfterFullscreen`.
 
 A restart magpie makes by itself also waits while the user is using one of
 magpie's own windows (BESTLJP0412 on X: the window closed and came back

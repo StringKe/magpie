@@ -106,14 +106,14 @@ type updater struct {
 	whenIdle  func() bool
 	onWait    func()
 	loops     sync.WaitGroup // the waits going on
-	// With Settings' AutoRestart, the clock has autoRestart run (the app's
-	// or magpie web's restart) once a downloaded update is ready and the
-	// gateway idle (#2096); autoSkip is the version whose wait the user
-	// called off, which isn't restarted into by itself again.
-	autoRestart func() bool
-	autoSkip    string
-	waitAsked   bool // the restart waiting was a click's
-	waitNow     bool // and its Restart now: a busy gateway isn't waited for
+	// autoRestart restarts into an installed version. A desktop can use
+	// restartOnClock for its own downloaded update to restore the window.
+	// autoSkip is the version whose wait the user called off.
+	autoRestart    func() bool
+	restartOnClock func() bool
+	autoSkip       string
+	waitAsked      bool // the restart waiting was a click's
+	waitNow        bool // and its Restart now: a busy gateway isn't waited for
 	// installed: this process put an update in (install), and is leaving
 	// for it; followed: it is restarting into one another magpie put in
 	// (restartBeside). Either way what is on disk is no longer another's
@@ -1179,7 +1179,7 @@ func restartToUpdate(web, window bool, view string) bool {
 // restartBySelf is the restart nobody clicked (Settings' AutoRestart,
 // `magpie update` in a terminal, a Remote magpie's ask, another copy
 // replacing this one's binary): the new version comes back in the tray
-// alone, the window left closed even when it was up (eating_dream on X:
+// alone by default (eating_dream on X:
 // every half hour's update put the window back over what they were
 // doing). It came back as it was before (#2096), minimised if it was
 // (#3495); the user opens it from the tray when they want it.

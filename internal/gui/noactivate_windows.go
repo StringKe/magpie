@@ -111,8 +111,15 @@ func quietActivation(hwnd uintptr) bool {
 
 // showQuietly shows w without activating it, behind the app the user is
 // in; on the main thread.
-func showQuietly(w *application.WebviewWindow) {
-	quietly(uintptr(w.NativeWindow()), func() { showWebview(w) })
+func showQuietly(w *application.WebviewWindow, maximise bool) {
+	hwnd := w32.HWND(uintptr(w.NativeWindow()))
+	quietly(uintptr(hwnd), func() {
+		if maximise {
+			// Wails' Maximise also requests focus for its WebView2.
+			w32.ShowWindow(hwnd, w32.SW_MAXIMIZE)
+		}
+		showWebview(w)
+	})
 }
 
 // quietly runs show, which shows hwnd, with hwnd's activation turned
